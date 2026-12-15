@@ -3,10 +3,10 @@ package git_test
 import "webtyp.com/git"
 
 import (
-	"webtyp.com/command"
 	"os"
 	"path/filepath"
 	"testing"
+	"webtyp.com/command"
 )
 
 func TestTestCache_SaveAndValidate(t *testing.T) {
@@ -181,6 +181,61 @@ func TestTestCache_UntrackedFileInvalidatesCache(t *testing.T) {
 	// It should return false because the module state changed.
 	if cache.IsCacheValid() {
 		t.Error("BUG: cache is still valid after adding an untracked .go file — gotest will skip the new failing test")
+	}
+}
+
+// initRepo makes dir a git repository with everything in it committed.
+func initRepo(dir string) {
+	for _, args := range [][]string{
+		{"init"}, {"config", "user.name", "Test"}, {"config", "user.email", "test@test.com"},
+		{"add", "."}, {"commit", "-m", "init"},
+	} {
+		command.RunInDir(dir, "git", args...)
+	}
+}
+
+// Editing a new file that was never committed is a change too: the cache must not hide what the edit breaks.
+func TestTestCache_EditedUntrackedFileInvalidatesCache(t *testing.T) {
+	dir, cleanup := testCreateGoModule("example.com/test")
+	defer cleanup()
+	defer testChdir(t, dir)()
+	initRepo(dir)
+	newFile := filepath.Join(dir, "camera_check.go")
+	os.WriteFile(newFile, []byte("package main\n\nconst on = true\n"), 0644)
+
+	cache := git.NewTestCache(".")
+	cache.InvalidateCache()
+	defer cache.InvalidateCache()
+	if err := cache.SaveCache("tests ✅"); err != nil {
+		t.Fatalf("SaveCache failed: %v", err)
+	}
+	os.WriteFile(newFile, []byte("package main\n\nconst on = false\n"), 0644)
+	if cache.IsCacheValid() {
+		t.Error("the cache is still valid after editing an untracked .go file")
+	}
+}
+
+// A module the go.mod replaces with a local folder is part of what is tested: changing it invalidates the cache.
+func TestTestCache_ChangeInLocallyReplacedModuleInvalidatesCache(t *testing.T) {
+	dep, cleanupDep := testCreateGoModule("example.com/dep")
+	defer cleanupDep()
+	initRepo(dep)
+	dir, cleanup := testCreateGoModule("example.com/test")
+	defer cleanup()
+	defer testChdir(t, dir)()
+	gomod := "module example.com/test\n\ngo 1.20\n\nrequire example.com/dep v0.0.1\n\nreplace example.com/dep => " + dep + "\n"
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte(gomod), 0644)
+	initRepo(dir)
+
+	cache := git.NewTestCache(".")
+	cache.InvalidateCache()
+	defer cache.InvalidateCache()
+	if err := cache.SaveCache("tests ✅"); err != nil {
+		t.Fatalf("SaveCache failed: %v", err)
+	}
+	os.WriteFile(filepath.Join(dep, "main.go"), []byte("package main\n\nfunc main() { println() }\n"), 0644)
+	if cache.IsCacheValid() {
+		t.Error("the cache is still valid after the locally replaced module changed")
 	}
 }
 

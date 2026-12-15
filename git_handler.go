@@ -3,12 +3,12 @@ package git
 import (
 	"errors"
 	"fmt"
-	"webtyp.com/command"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"webtyp.com/command"
 )
 
 // floatingMajorAliasPattern matches ONLY a bare "vN" tag — the GitHub Actions

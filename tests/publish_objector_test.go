@@ -1,8 +1,8 @@
 package git_test
 
 import (
-	"webtyp.com/git"
 	"testing"
+	"webtyp.com/git"
 )
 
 type fakeObjector struct {

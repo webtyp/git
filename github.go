@@ -3,9 +3,9 @@ package git
 import (
 	"encoding/json"
 	"fmt"
-	"webtyp.com/command"
 	"os"
 	"strings"
+	"webtyp.com/command"
 )
 
 // GitHub handler for GitHub operations

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"webtyp.com/command"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"webtyp.com/command"
 )
 
 // DevflowOAuthClientID is the OAuth App Client ID for devflow.
@@ -35,9 +35,9 @@ const githubTokenKey = "github_token"
 type TokenValidationResult uint8
 
 const (
-	TokenValid           TokenValidationResult = iota // GitHub aceptó el token
-	TokenRejected                                     // GitHub devolvió 401: el token ya no sirve
-	TokenUnverifiable                                 // no se pudo comprobar: red, gh, llavero…
+	TokenValid        TokenValidationResult = iota // GitHub aceptó el token
+	TokenRejected                                  // GitHub devolvió 401: el token ya no sirve
+	TokenUnverifiable                              // no se pudo comprobar: red, gh, llavero…
 )
 
 const githubAPIUserURL = "https://api.github.com/user"
