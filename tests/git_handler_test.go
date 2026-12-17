@@ -672,3 +672,43 @@ func TestGitFetch(t *testing.T) {
 		t.Errorf("Expected fetch to update remote ref, got commit msg %q, err: %v", string(out), err)
 	}
 }
+
+func TestGitPush_CleanRepoUntaggedHeadCreatesTag(t *testing.T) {
+	remoteDir := t.TempDir()
+	exec.Command("git", "init", "--bare", remoteDir).Run()
+
+	localDir, cleanup := testCreateGitRepo()
+	defer cleanup()
+	defer testChdir(t, localDir)()
+
+	exec.Command("git", "remote", "add", "origin", remoteDir).Run()
+	os.WriteFile("README.md", []byte("# initial"), 0644)
+	exec.Command("git", "add", ".").Run()
+	exec.Command("git", "commit", "-m", "init").Run()
+	exec.Command("git", "tag", "v0.0.1").Run()
+	exec.Command("git", "push", "-u", "origin", "HEAD", "--tags").Run()
+
+	// Add a new commit on top of v0.0.1 so working tree is clean, ahead, and HEAD has no tag.
+	os.WriteFile("feature.txt", []byte("new feature"), 0644)
+	exec.Command("git", "add", ".").Run()
+	exec.Command("git", "commit", "-m", "feat: ahead commit").Run()
+
+	g, err := gitmod.NewGit()
+	if err != nil {
+		t.Fatalf("NewGit: %v", err)
+	}
+	res, err := g.Push("feat: publish ahead commit", "")
+	if err != nil {
+		t.Fatalf("Push failed: %v", err)
+	}
+	if res.Tag != "v0.0.2" {
+		t.Fatalf("expected Tag v0.0.2, got %q (summary=%q)", res.Tag, res.Summary)
+	}
+	tagsOut, err := exec.Command("git", "-C", remoteDir, "tag", "-l").Output()
+	if err != nil {
+		t.Fatalf("git tag -l: %v", err)
+	}
+	if !strings.Contains(string(tagsOut), "v0.0.2") {
+		t.Errorf("expected remote to have tag v0.0.2; got %q", string(tagsOut))
+	}
+}

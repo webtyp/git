@@ -184,27 +184,10 @@ func (g *Git) Push(message, tag string) (PushResult, error) {
 		return PushResult{}, fmt.Errorf("git commit failed: %w", err)
 	}
 
-	// If no changes were committed, check if we're ahead of remote or have unpushed tags
+	// If no changes were committed, check if HEAD is already tagged or has unpushed tags.
+	// When HEAD has no tag, fall through to create and push the new tag.
 	if !committed {
-		// Check if there are unpushed commits
-		ahead, err := g.IsAheadOfRemote()
-		if err != nil {
-			return PushResult{Summary: "No changes to commit", Tag: ""}, nil
-		}
-
-		if ahead {
-			pulled, err := g.PushWithoutTags()
-			if err != nil {
-				return PushResult{}, fmt.Errorf("push failed: %w", err)
-			}
-			summary := "✅ Pushed existing commits"
-			if pulled {
-				summary = "🔄 Pulled remote changes, " + summary
-			}
-			return PushResult{Summary: summary, Tag: ""}, nil
-		}
-
-		// No unpushed commits — check for local tags not yet on remote (partial failure recovery)
+		// Check for local tags not yet on remote (partial failure recovery)
 		pendingTag, err := g.getUnpushedTag()
 		if err == nil && pendingTag != "" {
 			if err := g.pushTag(pendingTag); err != nil {
@@ -213,8 +196,19 @@ func (g *Git) Push(message, tag string) (PushResult, error) {
 			return PushResult{Summary: fmt.Sprintf("✅ Tag: %s, ✅ Pushed ok", pendingTag), Tag: pendingTag}, nil
 		}
 
-		// If HEAD already has a tag, there is genuinely nothing to publish.
+		// Only skip tagging when HEAD already carries a tag.
 		if _, tagErr := g.run("git", "describe", "--tags", "--exact-match", "HEAD"); tagErr == nil {
+			if ahead, err := g.IsAheadOfRemote(); err == nil && ahead {
+				pulled, err := g.PushWithoutTags()
+				if err != nil {
+					return PushResult{}, fmt.Errorf("push failed: %w", err)
+				}
+				summary := "✅ Pushed existing commits"
+				if pulled {
+					summary = "🔄 Pulled remote changes, " + summary
+				}
+				return PushResult{Summary: summary, Tag: ""}, nil
+			}
 			return PushResult{Summary: "No changes to commit", Tag: ""}, nil
 		}
 	}
