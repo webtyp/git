@@ -28,6 +28,15 @@ const DevflowOAuthClientID = "Ov23lijHU2vxBCpShn1Q"
 // GitHub token key for SecretStore storage
 const githubTokenKey = "github_token"
 
+// PackagesTokenKey is the SecretStore entry of the token that may push container images to ghcr.io
+// (scope write:packages). It is webtyp's own: the gh session is never asked for it nor changed (D32).
+const PackagesTokenKey = "github_packages_token"
+
+const (
+	sessionScope  = "repo read:org delete_repo" // the token that restores gh when it has no session
+	packagesScope = "write:packages"            // the token gorelease pushes images with
+)
+
 // TokenValidationResult distingue los tres desenlaces posibles de la
 // validación de un token contra la API de GitHub. Sin esta distinción,
 // cualquier tropiezo de una herramienta externa se interpretaba como
@@ -58,6 +67,8 @@ const (
 	// perfectamente bueno.
 	tokenUnverifiableMessage = "no se pudo verificar el token de GitHub (¿sin red?): se conserva el guardado; reintenta o borra con …"
 )
+
+var errNoSecretStore = errors.New("github auth needs a SecretStore: inject one with SetStore (e.g. webtyp.com/keyring) or set GH_TOKEN")
 
 // GitHubOAuth handles GitHub authentication and token management via Device Flow
 type GitHubOAuth struct {
@@ -139,7 +150,7 @@ func (a *GitHubOAuth) EnsureGitHubAuth() error {
 		return nil
 	}
 	if a.store == nil {
-		return fmt.Errorf("github auth needs a SecretStore: inject one with SetStore (e.g. webtyp.com/keyring) or set GH_TOKEN")
+		return errNoSecretStore
 	}
 
 	// Try to load saved token from the store
@@ -212,12 +223,36 @@ func (a *GitHubOAuth) validateToken(token string) TokenValidationResult {
 
 // DeviceFlowAuth initiates GitHub OAuth Device Flow and returns an access token
 func (a *GitHubOAuth) DeviceFlowAuth() (string, error) {
+	return a.deviceFlow(sessionScope, githubTokenKey)
+}
+
+// PackagesToken returns the token that may push images to ghcr.io, from the SecretStore. Without one (or when
+// GitHub rejects it) it runs the Device Flow for write:packages: it opens the browser on GitHub's device page, logs
+// the code, waits for the person's «Authorize» and saves the token. The gh session is not touched.
+// Example: tok, err := auth.PackagesToken()
+func (a *GitHubOAuth) PackagesToken() (string, error) {
 	if a.store == nil {
-		return "", fmt.Errorf("github auth needs a SecretStore: inject one with SetStore (e.g. webtyp.com/keyring) or set GH_TOKEN")
+		return "", errNoSecretStore
+	}
+	if tok, err := a.store.Get(PackagesTokenKey); err == nil && tok != "" {
+		switch a.validateToken(tok) {
+		case TokenValid, TokenUnverifiable:
+			return tok, nil
+		case TokenRejected:
+			a.log(logTokenRejected)
+			a.store.Delete(PackagesTokenKey)
+		}
+	}
+	return a.deviceFlow(packagesScope, PackagesTokenKey)
+}
+
+func (a *GitHubOAuth) deviceFlow(scope, key string) (string, error) {
+	if a.store == nil {
+		return "", errNoSecretStore
 	}
 
 	// Step 1: Request device and user codes
-	codeResp, err := a.requestDeviceCode()
+	codeResp, err := a.requestDeviceCode(scope)
 	if err != nil {
 		return "", fmt.Errorf("failed to request device code: %w", err)
 	}
@@ -242,7 +277,7 @@ func (a *GitHubOAuth) DeviceFlowAuth() (string, error) {
 	}
 
 	// Step 4: Save token to the store
-	if err := a.store.Set(githubTokenKey, token); err != nil {
+	if err := a.store.Set(key, token); err != nil {
 		a.log(fmt.Sprintf("Warning: could not save token: %v", err))
 	}
 
@@ -261,10 +296,10 @@ func (a *GitHubOAuth) httpClient() *http.Client {
 }
 
 // requestDeviceCode requests a device code from GitHub
-func (a *GitHubOAuth) requestDeviceCode() (*deviceCodeResponse, error) {
+func (a *GitHubOAuth) requestDeviceCode(scope string) (*deviceCodeResponse, error) {
 	data := url.Values{}
 	data.Set("client_id", DevflowOAuthClientID)
-	data.Set("scope", "repo read:org delete_repo")
+	data.Set("scope", scope)
 
 	req, err := http.NewRequest("POST", "https://github.com/login/device/code", strings.NewReader(data.Encode()))
 	if err != nil {
