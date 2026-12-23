@@ -59,6 +59,7 @@ func TestTokenValidoNoLanzaDeviceFlow(t *testing.T) {
 }
 
 func TestGitHubRechazaElTokenSeBorraYSeReautentica(t *testing.T) {
+	withMockGH(t)
 	headlessEnv(t)
 
 	store := memStore{"github_token": "stale-token"}
@@ -76,6 +77,7 @@ func TestGitHubRechazaElTokenSeBorraYSeReautentica(t *testing.T) {
 }
 
 func TestSinRedElTokenSobrevive(t *testing.T) {
+	withMockGH(t)
 	headlessEnv(t)
 
 	store := memStore{"github_token": "precious-token"}
@@ -143,6 +145,7 @@ func TestCadaRamaRegistraSuMotivo(t *testing.T) {
 	})
 
 	t.Run("tokenRechazado", func(t *testing.T) {
+		withMockGH(t)
 		headlessEnv(t)
 
 		store := memStore{"github_token": "stale"}
@@ -156,6 +159,7 @@ func TestCadaRamaRegistraSuMotivo(t *testing.T) {
 	})
 
 	t.Run("tokenInverificable", func(t *testing.T) {
+		withMockGH(t)
 		headlessEnv(t)
 
 		store := memStore{"github_token": "precious"}
@@ -167,4 +171,29 @@ func TestCadaRamaRegistraSuMotivo(t *testing.T) {
 			t.Fatalf("expected the unverifiable reason in the log, got: %q", logs.String())
 		}
 	})
+}
+
+// D32: a gh session that works is the person's, whatever token it holds: devflow's own stored token never
+// replaces it (it used to, and gorelease lost write:packages).
+func TestUnaSesionDeGhQueFuncionaNuncaSeReemplaza(t *testing.T) {
+	withMockGH(t)
+	headlessEnv(t)
+
+	authFile := filepath.Join(t.TempDir(), "authed")
+	if err := os.WriteFile(authFile, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(mockAuthFileEnv, authFile)
+	loginLog := filepath.Join(t.TempDir(), "logins")
+	t.Setenv(mockLoginLogEnv, loginLog)
+
+	store := memStore{"github_token": "devflow-oauth-token"}
+	auth := newTestOAuth(store, func(string) git.TokenValidationResult { return git.TokenValid })
+
+	if err := auth.EnsureGitHubAuth(); err != nil {
+		t.Fatalf("expected nil, got: %v", err)
+	}
+	if _, err := os.Stat(loginLog); err == nil {
+		t.Fatal("gh auth login ran over a working gh session")
+	}
 }

@@ -8,7 +8,7 @@ consumers (e.g. `webtyp/sitepub`) don't drag the whole devflow dependency tree.
 
 - **Git handler** (`NewGit`): add/commit/tag/push, clone/pull/fetch, tags, `.gitignore` entries.
 - **GitHub client** (`NewGitHub`): repos, releases, gh CLI integration.
-- **GitHub auth**: OAuth Device Flow (`NewGitHubOAuth`), PAT recovery (`NewGitHubPATAuth`), `EnsureGHSession`.
+- **GitHub auth**: OAuth Device Flow (`NewGitHubOAuth`), PAT recovery (`NewGitHubPATAuth`), `EnsureGHSession`. A `gh` session that works is always used as it is and never replaced; these only restore one when `gh` has none. Whoever needs the token asks `gh auth token`.
 - **Keyring** (`NewKeyring`): secure token storage via the system keyring.
 - **Secrets** (`GitHubSecrets`): repository secrets via gh CLI.
 - **TestCache** (`NewTestCache`): git-based test cache used by `gotest`.

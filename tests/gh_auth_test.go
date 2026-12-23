@@ -95,15 +95,16 @@ func handleGH(args []string) {
 		if len(args) >= 3 && args[1] == "login" && args[2] == "--with-token" {
 			var token string
 			fmt.Scanln(&token)
+			// Every attempt is logged, accepted or not: an attempt alone rewrites the person's gh config.
+			if logPath := os.Getenv(mockLoginLogEnv); logPath != "" {
+				if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+					f.WriteString("login\n")
+					f.Close()
+				}
+			}
 			if token == "valid-pat" {
 				if f, err := os.Create(os.Getenv(mockAuthFileEnv)); err == nil {
 					f.Close()
-				}
-				if logPath := os.Getenv(mockLoginLogEnv); logPath != "" {
-					if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-						f.WriteString("login\n")
-						f.Close()
-					}
 				}
 				os.Exit(0)
 			}

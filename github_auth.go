@@ -131,8 +131,13 @@ type tokenResponse struct {
 	ErrorDesc   string `json:"error_description"`
 }
 
-// EnsureGitHubAuth checks if GitHub is authenticated via the SecretStore, and if not, initiates Device Flow
+// EnsureGitHubAuth uses a working gh session as it is; only without one does it restore gh from the token in the
+// SecretStore, or start the Device Flow.
 func (a *GitHubOAuth) EnsureGitHubAuth() error {
+	// A gh session that works is the person's, whatever token it holds: never replaced (D32).
+	if _, err := command.Run("gh", "api", "user", "--jq", ".login"); err == nil {
+		return nil
+	}
 	if a.store == nil {
 		return fmt.Errorf("github auth needs a SecretStore: inject one with SetStore (e.g. webtyp.com/keyring) or set GH_TOKEN")
 	}
@@ -142,7 +147,7 @@ func (a *GitHubOAuth) EnsureGitHubAuth() error {
 	if err == nil && token != "" {
 		switch a.validateToken(token) {
 		case TokenValid:
-			if err := a.ensureGhSessionMatches(token); err != nil {
+			if err := a.configureGhWithToken(token); err != nil {
 				a.log(logGhConfigFailed + err.Error())
 			}
 			return nil
@@ -203,17 +208,6 @@ func (a *GitHubOAuth) validateToken(token string) TokenValidationResult {
 	default:
 		return TokenUnverifiable
 	}
-}
-
-// ensureGhSessionMatches configura gh SOLO si su token activo no es ya éste.
-// gh auth login --with-token reescribe la configuración del usuario; hacerlo en
-// cada arranque es una mutación gratuita y una oportunidad de fallo por arranque.
-func (a *GitHubOAuth) ensureGhSessionMatches(token string) error {
-	current, err := command.Run("gh", "auth", "token")
-	if err == nil && strings.TrimSpace(current) == token {
-		return nil
-	}
-	return a.configureGhWithToken(token)
 }
 
 // DeviceFlowAuth initiates GitHub OAuth Device Flow and returns an access token
