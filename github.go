@@ -141,7 +141,21 @@ func (gh *GitHub) CreateRepo(owner, name, description, visibility string) error 
 		args = append(args, "--public")
 	}
 
-	_, err := command.Run("gh", args...)
+	if _, err := command.Run("gh", args...); err != nil {
+		return err
+	}
+	if visibility == visibilityPrivate {
+		return nil // the free plan enforces no ruleset there (ErrRuleNotEnforceable)
+	}
+	if owner == "" {
+		user, err := gh.GetCurrentUser()
+		if err != nil {
+			return err
+		}
+		repoName = user + "/" + name
+	}
+	// D42: the repository is born with the rule that only administrators create version tags
+	_, err := gh.EnsureReleaseTagsRule(repoName)
 	return err
 }
 

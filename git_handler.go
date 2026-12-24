@@ -596,25 +596,61 @@ func (g *Git) PushWithTags(tag string) (bool, error) {
 	}
 
 	var pulled bool
+	var pushErr error
 	if !hasUpstream {
-		if err := g.setUpstream(branch); err != nil {
-			return false, err
-		}
-		// setUpstream already does a push, but we might still need to push the tag
+		pushErr = g.setUpstream(branch) // pushes the branch; the tag goes next
 	} else {
-		// Normal push
-		p, err := g.pushWithAutoRebase()
-		if err != nil {
-			return false, fmt.Errorf("git push failed: %w", err)
-		}
-		pulled = p
+		pulled, pushErr = g.pushWithAutoRebase()
+	}
+	sshURL := ""
+	if pushErr != nil && isWorkflowScopeRejection(pushErr) {
+		// C23: the commit changes .github/workflows and the HTTPS credential (gh's OAuth token) lacks the workflow
+		// scope, which `gh auth login` never asks for. The person's SSH key has no such limit: same commit, same repo.
+		sshURL, pushErr = g.pushBranchOverSSH(branch)
+	}
+	if pushErr != nil {
+		return pulled, fmt.Errorf("git push failed: %w", pushErr)
 	}
 
+	if sshURL != "" {
+		// pushed after the branch, never with it: GitHub starts no run for a tag pushed together with its workflow
+		if _, err := g.run("git", "push", sshURL, tag); err != nil {
+			return pulled, fmt.Errorf("failed to push tag %s: %w", tag, err)
+		}
+		return pulled, nil
+	}
 	if err := g.pushTag(tag); err != nil {
 		return pulled, err
 	}
 
 	return pulled, nil
+}
+
+// workflowScopeRejection is how GitHub refuses an HTTPS push that changes .github/workflows with an OAuth token
+// lacking the workflow scope.
+const workflowScopeRejection = "without `workflow` scope"
+
+func isWorkflowScopeRejection(err error) bool {
+	return strings.Contains(err.Error(), workflowScopeRejection)
+}
+
+// pushBranchOverSSH pushes HEAD to branch of origin's github.com repository over SSH and returns that URL.
+func (g *Git) pushBranchOverSSH(branch string) (string, error) {
+	origin, err := g.runSilent("git", "config", "--get", "remote.origin.url")
+	if err != nil {
+		return "", err
+	}
+	repo, err := RepoOfGitHubURL(origin)
+	if err != nil {
+		return "", err
+	}
+	url := githubSSHPrefix + repo + gitSuffix
+	g.log("origin refused a workflow change over HTTPS (the gh token has no workflow scope): pushing over SSH", url)
+	if _, err := g.run("git", "push", url, "HEAD:refs/heads/"+branch); err != nil {
+		return "", fmt.Errorf("push over SSH: %w", err)
+	}
+	_, _ = g.runSilent("git", "fetch", "origin", branch) // refresh origin/<branch>; the push already succeeded
+	return url, nil
 }
 
 // GetConfigUserName gets the git user.name

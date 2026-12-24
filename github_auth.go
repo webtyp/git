@@ -28,14 +28,8 @@ const DevflowOAuthClientID = "Ov23lijHU2vxBCpShn1Q"
 // GitHub token key for SecretStore storage
 const githubTokenKey = "github_token"
 
-// PackagesTokenKey is the SecretStore entry of the token that may push container images to ghcr.io
-// (scope write:packages). It is webtyp's own: the gh session is never asked for it nor changed (D32).
-const PackagesTokenKey = "github_packages_token"
-
-const (
-	sessionScope  = "repo read:org delete_repo" // the token that restores gh when it has no session
-	packagesScope = "write:packages"            // the token gorelease pushes images with
-)
+// sessionScope is the token that restores gh when it has no session.
+const sessionScope = "repo read:org delete_repo"
 
 // TokenValidationResult distingue los tres desenlaces posibles de la
 // validación de un token contra la API de GitHub. Sin esta distinción,
@@ -224,26 +218,6 @@ func (a *GitHubOAuth) validateToken(token string) TokenValidationResult {
 // DeviceFlowAuth initiates GitHub OAuth Device Flow and returns an access token
 func (a *GitHubOAuth) DeviceFlowAuth() (string, error) {
 	return a.deviceFlow(sessionScope, githubTokenKey)
-}
-
-// PackagesToken returns the token that may push images to ghcr.io, from the SecretStore. Without one (or when
-// GitHub rejects it) it runs the Device Flow for write:packages: it opens the browser on GitHub's device page, logs
-// the code, waits for the person's «Authorize» and saves the token. The gh session is not touched.
-// Example: tok, err := auth.PackagesToken()
-func (a *GitHubOAuth) PackagesToken() (string, error) {
-	if a.store == nil {
-		return "", errNoSecretStore
-	}
-	if tok, err := a.store.Get(PackagesTokenKey); err == nil && tok != "" {
-		switch a.validateToken(tok) {
-		case TokenValid, TokenUnverifiable:
-			return tok, nil
-		case TokenRejected:
-			a.log(logTokenRejected)
-			a.store.Delete(PackagesTokenKey)
-		}
-	}
-	return a.deviceFlow(packagesScope, PackagesTokenKey)
 }
 
 func (a *GitHubOAuth) deviceFlow(scope, key string) (string, error) {
