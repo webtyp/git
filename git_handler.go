@@ -429,17 +429,21 @@ func (g *Git) IncrementTag(tag string) (string, error) {
 	return newTag, nil
 }
 
-// getUnpushedTag returns the most recent local tag that has not been pushed to origin.
-// Returns ("", nil) when all local tags are already on the remote.
+// getUnpushedTag returns the version tag of HEAD that is not on origin yet: a push that stopped halfway left it. An
+// older local tag is not one: publishing it would leave HEAD behind and report a version nobody asked for.
+// Returns ("", nil) when there is none.
 func (g *Git) getUnpushedTag() (string, error) {
-	local, err := g.runSilent("git", "tag", "-l", "--sort=-version:refname")
-	if err != nil || local == "" {
+	atHead, err := g.runSilent("git", "tag", "--points-at", "HEAD", "--sort=-version:refname")
+	if err != nil || atHead == "" {
 		return "", nil
 	}
 	remote, _ := g.runSilent("git", "ls-remote", "--tags", "origin")
-	for _, tag := range strings.Split(strings.TrimSpace(local), "\n") {
-		tag = strings.TrimSpace(tag)
-		if tag != "" && !strings.Contains(remote, "refs/tags/"+tag) {
+	pushed := make(map[string]bool)
+	for _, field := range strings.Fields(remote) {
+		pushed[strings.TrimPrefix(field, "refs/tags/")] = true
+	}
+	for _, tag := range strings.Fields(atHead) {
+		if !pushed[tag] {
 			return tag, nil
 		}
 	}

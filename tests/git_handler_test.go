@@ -712,3 +712,32 @@ func TestGitPush_CleanRepoUntaggedHeadCreatesTag(t *testing.T) {
 		t.Errorf("expected remote to have tag v0.0.2; got %q", string(tagsOut))
 	}
 }
+
+// Regression: an old tag that only this machine had was pushed instead of the version asked for, and HEAD stayed here.
+func TestGitPush_OldLocalTagDoesNotReplaceTheVersion(t *testing.T) {
+	remoteDir := t.TempDir()
+	exec.Command("git", "init", "--bare", remoteDir).Run()
+	dir, cleanup := testCreateGitRepo()
+	defer cleanup()
+	defer testChdir(t, dir)()
+	exec.Command("git", "remote", "add", "origin", "file://"+remoteDir).Run()
+
+	git, _ := gitmod.NewGit()
+	os.WriteFile("test.txt", []byte("one"), 0644)
+	if _, err := git.Push("first", "v0.0.3"); err != nil {
+		t.Fatal(err)
+	}
+	exec.Command("git", "tag", "v0.0.2").Run() // only here, on a commit that is about to be old
+	exec.Command("git", "commit", "--allow-empty", "-m", "second").Run()
+
+	result, err := git.Push("second", "v0.1.0")
+	if err != nil || result.Tag != "v0.1.0" {
+		t.Fatalf("published %q, %v; want v0.1.0", result.Tag, err)
+	}
+	remote, _ := exec.Command("git", "ls-remote", "--tags", "origin").Output()
+	head, _ := exec.Command("git", "rev-parse", "HEAD").Output()
+	branch, _ := exec.Command("git", "ls-remote", "--heads", "origin").Output()
+	if strings.Contains(string(remote), "v0.0.2") || !strings.Contains(string(branch), strings.TrimSpace(string(head))) {
+		t.Fatalf("origin has tags:\n%s\nand branches:\n%s", remote, branch)
+	}
+}
